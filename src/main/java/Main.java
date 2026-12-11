@@ -73,7 +73,7 @@ public class Main {
                 log.info("4. Продлить срок выдачи книги");
                 log.info("0. Завершить работу");
 
-                System.out.println("Выберите действие: ");
+                log.info("Выберите действие: ");
 
                 String choice = scanner.nextLine().trim();
 
@@ -147,7 +147,7 @@ public class Main {
                             break;
                         }
 
-                        System.out.print("Введите ключ продления: ");
+                        log.info("Выберите действие: ");
                         String extensionKey = scanner.nextLine();
 
                         library.extendLoan(
