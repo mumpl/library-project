@@ -31,7 +31,7 @@ public class Main {
 
         LibraryMetrics metrics = new LibraryMetrics();
 
-        MetricsServer metricsServer = new MetricsServer(metrics, 8080);
+        MetricsServer metricsServer = new MetricsServer(metrics, 9090);
         metricsServer.start();
 
         InMemoryBookRepository repository =
@@ -165,7 +165,7 @@ public class Main {
                         log.info("Неверный пункт меню");
                 }
 
-                log.info("\nМетрики: http://localhost:8080/metrics");
+                log.info("\nМетрики: http://localhost:9090/metrics");
             }
 
         } finally {

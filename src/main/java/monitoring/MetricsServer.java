@@ -43,7 +43,7 @@ public class MetricsServer {
     public void start() {
         server.start();
         log.info(
-                "Metrics endpoint: http://localhost:8080/metrics"
+                "Metrics endpoint: http://localhost:9090/metrics"
         );
     }
 
