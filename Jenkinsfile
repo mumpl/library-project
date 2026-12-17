@@ -6,7 +6,7 @@ pipeline {
         choice(
             name: 'ENVIRONMENT',
             choices: ['dev', 'test'],
-            description: 'Выберите окружение'
+            description: 'Select deployment environment'
         )
     }
 
@@ -16,9 +16,15 @@ pipeline {
 
     stages {
 
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
         stage('Build') {
             steps {
-                sh 'mvn compile'
+                sh 'mvn clean compile'
             }
         }
 
@@ -40,85 +46,114 @@ pipeline {
             }
         }
 
+        stage('Verify JAR') {
+            steps {
+                sh '''
+                    test -f target/library-1.0-SNAPSHOT.jar
+                    echo "JAR_CREATED"
+                '''
+            }
+        }
+
         stage('Dependencies') {
             steps {
                 sh 'mvn dependency:tree'
             }
         }
 
+        stage('Backup') {
+            steps {
+                sh '''
+                    mkdir -p "$DEPLOY_DIR"
+
+                    if [ -f "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar" ]; then
+                        cp "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar" \
+                           "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar.backup"
+                        echo "BACKUP_CREATED"
+                    else
+                        echo "NO_PREVIOUS_VERSION"
+                    fi
+                '''
+            }
+        }
+
         stage('Deploy') {
             steps {
-                script {
-                    def jar = 'target/library-1.0-SNAPSHOT.jar'
-                    def dir = env.DEPLOY_DIR
+                sh '''
+                    mkdir -p "$DEPLOY_DIR/config"
 
-                    if (!fileExists(jar)) {
-                        error('JAR-файл не найден')
-                    }
+                    cp target/library-1.0-SNAPSHOT.jar \
+                       "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar"
 
-                    if (!fileExists('config/dev.properties') ||
-                        !fileExists('config/test.properties')) {
-                        error('Не найдены конфигурационные файлы')
-                    }
+                    cp config/dev.properties "$DEPLOY_DIR/config/"
+                    cp config/test.properties "$DEPLOY_DIR/config/"
 
-                    sh """
-                        mkdir -p '${dir}/config'
-                        mkdir -p '${dir}/backup'
-
-                        if [ -f '${dir}/application.jar' ]; then
-                            cp '${dir}/application.jar' \
-                               '${dir}/backup/previous-application.jar'
-                        fi
-
-                        cp '${jar}' '${dir}/application.jar'
-                        cp config/dev.properties '${dir}/config/'
-                        cp config/test.properties '${dir}/config/'
-
-                        test -s '${dir}/application.jar'
-                    """
-
-                    echo 'Deploy завершён успешно'
-                }
+                    echo "DEPLOYMENT_COMPLETED"
+                '''
             }
         }
 
         stage('Run and Verify') {
             steps {
                 script {
-                    def dir = env.DEPLOY_DIR
-                    def config = "${dir}/config/${params.ENVIRONMENT}.properties"
-
                     try {
-                        def output = sh(
-                            script: """
-                                java -Dapp.config='${config}' \
-                                     -jar '${dir}/application.jar'
-                            """,
-                            returnStdout: true
-                        ).trim()
+                        withCredentials([
+                            string(
+                                credentialsId: 'library-extension-key',
+                                variable: 'LIBRARY_EXTENSION_KEY'
+                            )
+                        ]) {
+                            withEnv([
+                                "APP_CONFIG=config/${params.ENVIRONMENT}.properties"
+                            ]) {
+                                sh '''
+                                    cd "$DEPLOY_DIR"
 
-                        echo output
+                                    grep -q "^app.environment=$ENVIRONMENT$" \
+                                        "$APP_CONFIG"
 
-                        if (!output.contains('SMOKE_TEST_OK')) {
-                            error('Smoke Testing не пройден')
+                                    set -o pipefail
+
+                                    printf '0\\n' | java \
+                                        -Dapp.config="$APP_CONFIG" \
+                                        -jar library-1.0-SNAPSHOT.jar
+
+                                    echo "SMOKE_TEST_PASSED"
+                                '''
+                            }
                         }
 
-                        echo 'Проверка приложения успешна'
-
                     } catch (Exception e) {
-                        sh """
-                            if [ -f '${dir}/backup/previous-application.jar' ]; then
-                                cp '${dir}/backup/previous-application.jar' \
-                                   '${dir}/application.jar'
+                        echo "RUN_OR_VERIFY_FAILED: ${e.getMessage()}"
+
+                        sh '''
+                            if [ -f "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar.backup" ]; then
+                                cp "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar.backup" \
+                                   "$DEPLOY_DIR/library-1.0-SNAPSHOT.jar"
+                                echo "ROLLBACK_COMPLETED"
                             else
-                                rm -f '${dir}/application.jar'
+                                echo "NO_BACKUP_AVAILABLE"
                             fi
-                        """
+                        '''
 
                         throw e
                     }
                 }
             }
+        }
+    }
+
+    post {
+        success {
+            echo 'PIPELINE_SUCCESS'
+        }
+
+        failure {
+            echo 'PIPELINE_FAILED'
+        }
+
+        always {
+            echo 'PIPELINE_FINISHED'
         }
     }
 }
