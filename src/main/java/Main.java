@@ -23,7 +23,7 @@ public class Main {
 
         ApplicationConfig config = ApplicationConfig.load();
 
-        log.info("Окружение: {}", config.getEnvironmen());
+        log.info("Окружение: {}", config.getEnvironment());
         log.info("Максимум книг на читателя: {}",
                 config.getMaxBooksPerReader());
         log.info("Срок выдачи: {} дней",
